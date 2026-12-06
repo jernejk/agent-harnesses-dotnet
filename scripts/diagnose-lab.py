@@ -60,11 +60,13 @@ def seed(target, task):
 
 def commit_step(target, seed_root, line, *, update_health=False):
     step, date, name, email, message, tag = line.split("|")
-    shutil.copytree(seed_root / step, target, dirs_exist_ok=True)
+    command(["cp", "-R", str(seed_root / step) + "/.", str(target) + "/"], target)
     if update_health:
         program = target / "src/Orders.Api/Program.cs"
         program.write_text(re.sub(r'version = "[^"]+"', f'version = "{tag[1:]}"', program.read_text()))
     git(target, "add", "-A")
+    # Seed overlays can have the same size and checkout timestamp. Re-read tracked blobs.
+    git(target, "add", "--renormalize", "--update")
     author = {f"GIT_{role}_{key}": value
               for role in ("AUTHOR", "COMMITTER")
               for key, value in (("NAME", name), ("EMAIL", email), ("DATE", date))}
