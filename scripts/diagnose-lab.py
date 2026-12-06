@@ -282,11 +282,18 @@ def phased(args, target, proposals, url, *flags, original=None):
         env["OPENAI_API_KEY"] = key
         if env.get("AGENT_ENDPOINT", "").rstrip("/") == "https://api.openai.com/v1":
             env["AGENT_API_KEY"] = key
+    # Above the sum of the inner caps (solo: 4 phases x 600 s plus critic and compile; review-apply with
+    # two rounds: 5 steps x 600 s), so the harness's own budgets fire first. If this still expires, return
+    # 124 and let the caller grade whatever patch the target holds instead of losing the run.
     with (args.out / "transcript.txt").open("x") as log:
-        return command([DOTNET, "run", "--file", str(DEMO / "phased.cs"), "--",
-                        "--task", args.task, "--target", str(target), "--proposal-dir", str(proposals),
-                        "--out", str(args.out.resolve()), "--auto-approve-for-rehearsal", *flags],
-                       ROOT, env=env, check=False, timeout=2500, stdout=log).returncode
+        try:
+            return command([DOTNET, "run", "--file", str(DEMO / "phased.cs"), "--",
+                            "--task", args.task, "--target", str(target), "--proposal-dir", str(proposals),
+                            "--out", str(args.out.resolve()), "--auto-approve-for-rehearsal", *flags],
+                           ROOT, env=env, check=False, timeout=4000, stdout=log).returncode
+        except subprocess.TimeoutExpired:
+            log.write("\n[diagnose-lab] outer timeout 4000 s expired; grading the target as it stands\n")
+            return 124
 
 
 def grade_final(args, scratch, patch, base):
