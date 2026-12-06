@@ -36,22 +36,39 @@ public static class Model
         _ => null,
     };
 
-    public static IChatClient CreateChatClient(string? model = null)
+    public static string Api => Env("AGENT_API", "chat").ToLowerInvariant();
+    public static Uri Endpoint => new(Env("AGENT_ENDPOINT"));
+
+    public static IChatClient CreateChatClient(string? model = null, HttpClient? transport = null,
+        bool ledger = true)
     {
-        var openai = new OpenAIClient(
-            new ApiKeyCredential(Env("AGENT_API_KEY", "local")),
-            new OpenAIClientOptions
-            {
-                Endpoint = new Uri(Env("AGENT_ENDPOINT")),
-                NetworkTimeout = TimeSpan.FromSeconds(120),
-            });
-        var client = Env("AGENT_API", "chat").ToLowerInvariant() switch
+        var openai = Connect(Endpoint, Env("AGENT_API_KEY", "local"), transport);
+        var client = Api switch
         {
             "chat" => openai.GetChatClient(model ?? Name).AsIChatClient(),
             "responses" => KeepHistoryLocal(openai.GetResponsesClient().AsIChatClient(model ?? Name)),
             var other => throw new SetupException($"AGENT_API is '{other}'. Use chat or responses."),
         };
-        return new LedgerChatClient(WithReasoning(client));
+        client = WithReasoning(client);
+        return ledger ? new LedgerChatClient(client) : client;
+    }
+
+    public static IChatClient CreateFrontierClient(string model, HttpClient? transport = null)
+    {
+        var key = Raw("OPENAI_API_KEY") ?? throw new SetupException("Set OPENAI_API_KEY for frontier review.");
+        var openai = Connect(new Uri("https://api.openai.com/v1/"), key, transport);
+        return KeepHistoryLocal(openai.GetResponsesClient().AsIChatClient(model));
+    }
+
+    static OpenAIClient Connect(Uri endpoint, string key, HttpClient? transport)
+    {
+        var options = new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = TimeSpan.FromSeconds(120) };
+        if (transport is not null)
+        {
+            options.Transport = new System.ClientModel.Primitives.HttpClientPipelineTransport(transport);
+            options.RetryPolicy = new System.ClientModel.Primitives.ClientRetryPolicy(0);
+        }
+        return new OpenAIClient(new ApiKeyCredential(key), options);
     }
 
     // AGENT_API=responses uses the Responses API, which OpenAI's newest models need for tools with

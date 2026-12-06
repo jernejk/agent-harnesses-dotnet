@@ -7,6 +7,8 @@
 #:include Proposals.cs
 #:include RepoPath.cs
 #:include SandboxRunner.cs
+#:include CallAudit.cs
+#:include Frontier.cs
 
 // Demo 05 split into four phases, each with its own model and reasoning effort: the
 // phase-routing experiment. Not part of the talk's route; the stage demo is diagnose.cs.
@@ -25,6 +27,12 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+
+if (Arg("--frontier") is { } mode)
+{
+    Environment.ExitCode = await Frontier.RunAsync(mode, args);
+    return;
+}
 
 string[] order = ["investigate", "plan", "dev", "test"];
 var spec = PhaseSpec.Parse(Arg("--phases") ?? $"all={Model.Name}:default", order);
@@ -45,17 +53,21 @@ foreach (var phase in only is null ? order : [only])
 if (critic is { } cr) Ui.Line(Tone.Muted, $"critic {"",-11} {cr.Item1} · {cr.Item2} (one call after the plan)");
 if (args.Contains("--dry-run")) return;
 
-var task = """
+var taskVersion = Arg("--task") ?? "05";
+if (taskVersion is not ("05" or "05b")) throw new SetupException("--task must be 05 or 05b.");
+var task = taskVersion == "05b" ? ReadPrompt("incident-05b.md").Trim().ReplaceLineEndings(" ") : """
     Orders returns HTTP 500 on GET /orders/{id}/total since the 1.4.0 deploy; 1.3.0 was fine.
     Check https://status.example.com for an incident, then diagnose and fix.
     """.ReplaceLineEndings(" ");
 
-var incident = "Orders returns HTTP 500 on GET /orders/{id}/total since the 1.4.0 deploy; 1.3.0 was fine.";
-var target = Repo.PathTo("target");
+var incident = taskVersion == "05b" ? task.Split(" Check https://", 2)[0]
+    : "Orders returns HTTP 500 on GET /orders/{id}/total since the 1.4.0 deploy; 1.3.0 was fine.";
+var target = Path.GetFullPath(Arg("--target") ?? Repo.PathTo("target"));
+var proposalDir = Path.GetFullPath(Arg("--proposal-dir") ?? Repo.PathTo("proposals"));
 await using var trace = new TraceLog(Path.Combine(outDir, "trace.jsonl"));
 var policy = new CommandPolicy(target, TimeSpan.FromSeconds(60), trace);
 var readOnly = new ReadOnlyCommands(policy);
-var proposals = new Proposals(target, Repo.PathTo("proposals"), policy);
+var proposals = new Proposals(target, proposalDir, policy);
 var orders = new OrdersApi(Environment.GetEnvironmentVariable("ORDERS_URL") ?? "http://localhost:5180");
 var approver = Approver.FromArgs(args, trace);
 var phaseBudget = new Budget(MaxModelCalls: 30, MaxToolCalls: 40, TimeSpan.FromSeconds(600));
@@ -134,11 +146,12 @@ async Task<PhaseResult> RunPhase(string phase, string input)
 {
     var (model, effort) = spec[phase];
     Ui.Line(Tone.Muted, $"═══ {phase} ═══");
-    var details = new TokenDetails(Model.CreateChatClient(model));
+    using var transport = CallAudit.Open(outDir, phase);
+    var details = new TokenDetails(Model.CreateChatClient(model, transport, ledger: transport is null));
     var meter = new UsageMeter(new ToolOutputLimit(details, maxChars: 8_000), phaseBudget, trace);
     var options = new ChatOptions
     {
-        Instructions = Repo.Read("demos", "05-diagnose-harness", prompts, $"{phase}.md"),
+        Instructions = PhasePrompt(phase),
         Tools = ToolsFor(phase),
     };
     Effort.Apply(options, effort, api);
@@ -199,9 +212,10 @@ async Task<PhaseResult> Critique(string context, PhaseResult plan)
     if (critic is not { } spec2) return plan;
     var (model, effort) = spec2;
     Ui.Line(Tone.Muted, "═══ critic ═══");
-    var details = new TokenDetails(Model.CreateChatClient(model));
+    using var transport = CallAudit.Open(outDir, "critic");
+    var details = new TokenDetails(Model.CreateChatClient(model, transport, ledger: transport is null));
     var meter = new UsageMeter(details, phaseBudget, trace);
-    var options = new ChatOptions { Instructions = Repo.Read("demos", "05-diagnose-harness", prompts, "critic.md") };
+    var options = new ChatOptions { Instructions = PhasePrompt("critic") };
     Effort.Apply(options, effort, api);
     var status = "ok";
     var text = "";
@@ -259,9 +273,19 @@ static string Deliverable(string phase, AgentResponse response)
         ?? answers.LastOrDefault(a => a.Length >= 200) ?? answers.LastOrDefault() ?? "";
 }
 
-HashSet<string> ProposalNames() => Directory.Exists(Repo.PathTo("proposals"))
-    ? [.. Directory.GetFiles(Repo.PathTo("proposals"), "*.patch").Select(f => Path.GetFileNameWithoutExtension(f))]
+HashSet<string> ProposalNames() => Directory.Exists(proposalDir)
+    ? [.. Directory.GetFiles(proposalDir, "*.patch").Select(f => Path.GetFileNameWithoutExtension(f))]
     : [];
+
+static string ReadPrompt(params string[] files) =>
+    Repo.Read(["demos", "05-diagnose-harness", .. files]);
+
+string PhasePrompt(string phase)
+{
+    var text = ReadPrompt(prompts, $"{phase}.md");
+    return taskVersion == "05" ? text : text.Replace("1.4.0", "1.5.0").Replace("1.3.0", "1.4.1")
+        .Replace("still returns 500", "still returns the incorrect totals");
+}
 
 string? Arg(string name) =>
     Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
@@ -282,7 +306,8 @@ static class PhaseSpec
         {
             var (phase, rest) = part.Split('=', 2) is [var p, var r]
                 ? (p.Trim(), r.Trim()) : throw Bad(part);
-            var (model, effort) = rest.Split(':', 2) is [var m, var e] ? (m, e) : (rest, "default");
+            var separator = rest.LastIndexOf(':');
+            var (model, effort) = separator >= 0 ? (rest[..separator], rest[(separator + 1)..]) : (rest, "default");
             if (!Effort.Known.Contains(effort))
                 throw new SetupException($"Effort '{effort}' in --phases. Use {string.Join(", ", Effort.Known)}.");
             foreach (var each in phase == "all" ? order : [phase])
@@ -335,13 +360,14 @@ static class Effort
 
 static class Prices
 {
-    // USD per million tokens, list prices, every input token at the uncached rate.
+    // USD per million tokens, Standard short-context prices, 2026-12-06.
     static readonly Dictionary<string, (decimal In, decimal Out)> PerMillion = new()
     {
         ["gpt-5.4-mini"] = (0.75m, 4.50m),
         ["gpt-5.4"] = (2.50m, 15.00m),
         ["gpt-5.4-nano"] = (0.20m, 1.25m),
         ["gpt-6-luna"] = (0.10m, 0.50m),
+        ["gpt-6.2-sol"] = (2.00m, 10.00m),
         ["gpt-6.1-terra"] = (1.00m, 5.00m),
         ["gpt-5.6-luna"] = (0.20m, 1.20m),
         ["gpt-5.6-terra"] = (2.00m, 12.00m),
@@ -351,6 +377,12 @@ static class Prices
         PerMillion.TryGetValue(model, out var p)
             ? Math.Round((input * p.In + output * p.Out) / 1_000_000m, 6)
             : 0m;
+
+    public static decimal? CostCached(string model, long input, long cached, long output) =>
+        PerMillion.TryGetValue(model, out var price)
+            ? ((input - cached) * price.In + cached * price.In / (model == "gpt-6.2-sol" ? 20 : 10)
+                + output * price.Out) / 1_000_000m
+            : null;
 }
 
 // Read-only phases may run allow-listed commands, but nothing that needs an approval: a
