@@ -20,9 +20,10 @@ static class ReviewVerdict
 
         {findings}
 
-        The fixer applied a change for these findings; the current patch above includes it. Check that each
-        finding is resolved. Don't reverse a position you took above unless the source shows it was wrong,
-        and if so say which finding you are withdrawing and why.
+        The current cumulative patch above includes the fixer's applied change. Recheck each earlier finding
+        against the current patch and the release contract. Keep only concrete defects supported by the
+        evidence. If an outstanding defect requires reversing an earlier recommendation, explain why in that
+        defect's bullet. If the patch is mergeable, answer with exactly APPROVE.
         """;
 
     /// What Sol sees when it re-reviews a round in which the fixer changed nothing: its own previous

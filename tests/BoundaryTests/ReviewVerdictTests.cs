@@ -57,7 +57,7 @@ public sealed class ReviewVerdictTests
         var note = ReviewVerdict.ReReviewAfterFix(findings);
 
         Assert.Contains(findings, note);
-        Assert.Contains("Don't reverse a position", note);
+        Assert.Contains("If the patch is mergeable, answer with exactly APPROVE.", note);
     }
 
     [Fact]
