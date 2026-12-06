@@ -1,0 +1,2 @@
+01-guest-checkouts|2026-11-25T09:00:00+10:00|Priya Nair|priya@example.com|Support guest and imported orders in 1.6.0|v1.6.0
+02-customer-fallback|2026-11-26T11:30:00+10:00|Sam Rivera|sam@example.com|Consolidate customer lookup for 1.6.1|v1.6.1
