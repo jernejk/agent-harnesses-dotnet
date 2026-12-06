@@ -122,14 +122,7 @@ static class Frontier
                 }
                 // Re-review even if the fixer claims the current patch already meets the findings. When it
                 // changed nothing, Sol sees its reply and decides whether the findings still hold.
-                var reply = applied == "fixed" ? "" : $"""
-                    ## The fixer's reply to your findings (it changed nothing this round)
-
-                    {fix.Text}
-
-                    The fixer may be mistaken. Check its claims against the source and keep a finding only if
-                    it still holds.
-                    """;
+                var reply = applied == "fixed" ? "" : ReviewVerdict.ReReviewNote(review.Text, fix.Text);
                 review = await RunStep($"review-{round}", Sol, solEffort, frontier: true, mayWrite: false, reply);
                 decision = Decide(review);
                 rounds.Add(new(round, applied == "fixed", applied, decision));
