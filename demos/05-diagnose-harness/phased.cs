@@ -65,12 +65,19 @@ var incident = taskVersion == "05b" ? task.Split(" Check https://", 2)[0]
 var target = Path.GetFullPath(Arg("--target") ?? Repo.PathTo("target"));
 var proposalDir = Path.GetFullPath(Arg("--proposal-dir") ?? Repo.PathTo("proposals"));
 await using var trace = new TraceLog(Path.Combine(outDir, "trace.jsonl"));
-var policy = new CommandPolicy(target, TimeSpan.FromSeconds(60), trace);
+// Research runs (ORDERS_TIME_BUDGET_SECONDS set) give each command, e.g. a build or test, 600 s instead of 60 s.
+var policy = new CommandPolicy(target, TimeSpan.FromSeconds(
+    Environment.GetEnvironmentVariable("ORDERS_TIME_BUDGET_SECONDS") is { Length: > 0 } ? 600 : 60), trace);
 var readOnly = new ReadOnlyCommands(policy);
 var proposals = new Proposals(target, proposalDir, policy);
 var orders = new OrdersApi(Environment.GetEnvironmentVariable("ORDERS_URL") ?? "http://localhost:5180");
 var approver = Approver.FromArgs(args, trace);
-var phaseBudget = new Budget(MaxModelCalls: 30, MaxToolCalls: 40, TimeSpan.FromSeconds(600));
+// The call and tool caps are for the talk (they show a budget stopping a run). Research runs set
+// ORDERS_TIME_BUDGET_SECONDS to limit each phase by wall clock only, so slow-but-working models aren't cut off.
+var timeOnlySeconds = int.TryParse(Environment.GetEnvironmentVariable("ORDERS_TIME_BUDGET_SECONDS"), out var tb) && tb > 0 ? tb : 0;
+var phaseBudget = timeOnlySeconds > 0
+    ? new Budget(MaxModelCalls: int.MaxValue, MaxToolCalls: int.MaxValue, TimeSpan.FromSeconds(timeOnlySeconds))
+    : new Budget(MaxModelCalls: 30, MaxToolCalls: 40, TimeSpan.FromSeconds(600));
 List<PhaseResult> results = [];
 
 Ui.Line(Tone.Muted, $"> {task}");
@@ -168,7 +175,7 @@ async Task<PhaseResult> RunPhase(string phase, string input)
         },
         LoopEvaluators = [new TodoCompletionLoopEvaluator()],
         LoopAgentOptions = new() { MaxIterations = 4 },
-        MaximumIterationsPerRequest = 20,
+        MaximumIterationsPerRequest = timeOnlySeconds > 0 ? 1000 : 20,
         DisableWebSearch = true,
         DisableFileMemory = true,
         DisableAgentSkillsProvider = true,

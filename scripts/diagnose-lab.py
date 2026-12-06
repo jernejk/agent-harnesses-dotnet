@@ -210,7 +210,7 @@ def backend():
 
 def model_env():
     return ENV | {name: value for name, value in os.environ.items()
-                  if name.startswith(("AGENT_", "LOCAL_", "ORDERS_")) or name == "OPENAI_API_KEY"}
+                  if name.startswith(("AGENT_", "LOCAL_", "ORDERS_", "FRONTIER_")) or name == "OPENAI_API_KEY"}
 
 
 @contextmanager
@@ -282,17 +282,19 @@ def phased(args, target, proposals, url, *flags, original=None):
         env["OPENAI_API_KEY"] = key
         if env.get("AGENT_ENDPOINT", "").rstrip("/") == "https://api.openai.com/v1":
             env["AGENT_API_KEY"] = key
-    # Above the sum of the inner caps (solo: 4 phases x 600 s plus critic and compile; review-apply with
-    # two rounds: 5 steps x 600 s), so the harness's own budgets fire first. If this still expires, return
-    # 124 and let the caller grade whatever patch the target holds instead of losing the run.
+    # Above the sum of the inner caps (solo: 4 phases plus critic and compile; review-apply with two rounds:
+    # 5 steps), so the harness's own budgets fire first. If this still expires, return 124 and let the
+    # caller grade whatever patch the target holds instead of losing the run.
+    step = int(os.environ.get("ORDERS_TIME_BUDGET_SECONDS") or 0) or 600
+    outer = max(4000, 6 * step + 1200)
     with (args.out / "transcript.txt").open("x") as log:
         try:
             return command([DOTNET, "run", "--file", str(DEMO / "phased.cs"), "--",
                             "--task", args.task, "--target", str(target), "--proposal-dir", str(proposals),
                             "--out", str(args.out.resolve()), "--auto-approve-for-rehearsal", *flags],
-                           ROOT, env=env, check=False, timeout=4000, stdout=log).returncode
+                           ROOT, env=env, check=False, timeout=outer, stdout=log).returncode
         except subprocess.TimeoutExpired:
-            log.write("\n[diagnose-lab] outer timeout 4000 s expired; grading the target as it stands\n")
+            log.write(f"\n[diagnose-lab] outer timeout {outer} s expired; grading the target as it stands\n")
             return 124
 
 

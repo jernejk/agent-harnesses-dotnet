@@ -4,7 +4,13 @@ using System.Text.Json;
 static class Frontier
 {
     const string Sol = "gpt-6.2-sol";
-    static readonly Budget RoleBudget = new(12, 24, TimeSpan.FromSeconds(600));
+    // ORDERS_TIME_BUDGET_SECONDS (research runs): every step is limited by wall clock only, no call caps,
+    // the same rule as the solo phases in phased.cs. Without it, the talk's example caps apply.
+    static readonly int TimeOnlySeconds = int.TryParse(
+        Environment.GetEnvironmentVariable("ORDERS_TIME_BUDGET_SECONDS"), out var s) && s > 0 ? s : 0;
+    static readonly Budget RoleBudget = TimeOnlySeconds > 0
+        ? new(int.MaxValue, int.MaxValue, TimeSpan.FromSeconds(TimeOnlySeconds))
+        : new(12, 24, TimeSpan.FromSeconds(600));
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     const string ReviewInstructions = """
         Review the current Orders patch against the incident, the pricing contract and the last
@@ -60,7 +66,7 @@ static class Frontier
         var rounds = new List<Round>();
         var status = "error";
         await using var trace = new TraceLog(Path.Combine(output, "trace.jsonl"));
-        var policy = new CommandPolicy(target, TimeSpan.FromSeconds(60), trace);
+        var policy = new CommandPolicy(target, TimeSpan.FromSeconds(TimeOnlySeconds > 0 ? 600 : 60), trace);
         var commands = new ReadOnlyCommands(policy);
         var orders = new OrdersApi(Environment.GetEnvironmentVariable("ORDERS_URL")
             ?? throw new SetupException("Frontier mode needs ORDERS_URL."));
@@ -81,6 +87,7 @@ static class Frontier
             {
                 mode, status,
                 solModel = Sol, solEffort, originalModel, fallbackHint = FallbackHint.Length > 0,
+                budget = TimeOnlySeconds > 0 ? $"time-only {TimeOnlySeconds} s" : "talk caps 12/24/600 s",
                 originalEffort = originalModel is null ? null : originalEffort,
                 originalEndpoint = originalModel is null ? null : Model.Endpoint.GetLeftPart(UriPartial.Path),
                 maxRounds, roundsCompleted = rounds.Count(r => r.ReReview is "approve" or "findings"),
@@ -137,7 +144,8 @@ static class Frontier
             var client = frontier ? Model.CreateFrontierClient(model, transport)
                 : Model.CreateChatClient(model, transport, ledger: false);
             var details = new TokenDetails(client);
-            var meter = new UsageMeter(new ToolOutputLimit(details, maxChars: 8_000), RoleBudget, trace);
+            var budget = RoleBudget;
+            var meter = new UsageMeter(new ToolOutputLimit(details, maxChars: 8_000), budget, trace);
             var options = new ChatOptions
             {
                 Instructions = (mayWrite ? ChangeInstructions : ReviewInstructions) + FallbackHint,
@@ -162,14 +170,14 @@ static class Frontier
                 {
                     AutoApprovalRules = [FileAccessProvider.ReadOnlyToolsAutoApprovalRule],
                 },
-                MaximumIterationsPerRequest = 12,
+                MaximumIterationsPerRequest = TimeOnlySeconds > 0 ? 1000 : 12,
                 DisableWebSearch = true,
                 DisableFileMemory = true,
                 DisableAgentSkillsProvider = true,
                 ChatOptions = options,
             });
             string state = "ok", answer = "";
-            using var deadline = new Deadline(RoleBudget.WallClock);
+            using var deadline = new Deadline(budget.WallClock);
             try
             {
                 var session = await agent.CreateSessionAsync();
