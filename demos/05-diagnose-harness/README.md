@@ -34,6 +34,39 @@ Answer `y` when it asks to apply its proposal.
   trust. It is not a sandbox.
 - The usage line is saved for demo 06's comparison; `.run/05-trace.jsonl` holds the trace.
 
+## 05b and frontier review
+
+In 05b, the service returns a successful response with an incorrect order total. Use the same
+investigation, planning, proposal and verification phases to trace the pricing regression.
+The runner starts the deployed build on a free loopback port and rebuilds a fresh target for grading.
+The model sees the visible tests. The grader adds the hidden cases after the model finishes.
+
+```bash
+env AGENT_PROVIDER=foundry AGENT_ENDPOINT=https://api.openai.com/v1/ AGENT_API=responses AGENT_MODEL=gpt-6-luna \
+  python3 scripts/diagnose-lab.py run --task 05b --port 11461 --out .run/05b --keychain \
+  --phases 'investigate=gpt-6-luna:high,plan=gpt-6-luna:high,dev=gpt-6-luna:medium,test=gpt-6-luna:medium'
+
+python3 scripts/diagnose-lab.py frontier --run .run/05b --mode fix \
+  --port 11461 --out .run/05b-sol --keychain --sol-effort medium
+
+python3 scripts/diagnose-lab.py frontier --run .run/05b --mode review-apply \
+  --port 11461 --out .run/05b-review --keychain --sol-effort medium --rounds 2
+
+python3 scripts/diagnose-lab.py grade --out .run/regraded .run/05b .run/05b-sol .run/05b-review
+```
+
+`--keychain` reads the macOS `OPENAI_API_KEY` item. With an existing environment, omit the flag
+and set `OPENAI_API_KEY` for Sol and `AGENT_API_KEY` for an OpenAI-backed original run. Keep any
+saved local model endpoint running for `review-apply`. The runner uses the original dev phase's
+model and effort. To recreate a broken target without starting a service, use
+`python3 scripts/diagnose-lab.py reset --task 05b --target .run/05b-target`.
+
+In `fix` mode, Sol can write a proposal. In `review-apply` mode, Sol gives findings to the
+original model, then reviews the resulting patch. An approval ends the loop. Compare each
+`final.patch` and `grade.json`, then use `frontier-metrics.json` to compare calls, token details,
+seconds and estimated API cost by role. Each arm starts with the same saved patch. The grader
+also accepts archived runs that printed their applied diff and explicit unified-diff files.
+
 ## Workshop exercises
 
 1. Add `NeedsApproval` for `dotnet test` with a filter, and log who approved what.
