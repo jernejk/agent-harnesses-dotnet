@@ -12,8 +12,21 @@ static class ReviewVerdict
     /// restores…". "APPROVED", "Approve with changes", "APPROVE, but…" and "I approve" are not approvals.
     public static bool IsApprove(string text) => Lines(text).FirstOrDefault() is { } first && Approval.IsMatch(first);
 
+    /// What Sol sees when it re-reviews after the fixer applied a change: its own previous findings
+    /// (each step is a new session). Without them Sol reversed itself between rounds (review X6:
+    /// "parse as string" → "restore bool?" → "parse as string", ending at the round limit).
+    public static string ReReviewAfterFix(string findings) => $"""
+        ## Your previous findings
+
+        {findings}
+
+        The fixer applied a change for these findings; the current patch above includes it. Check that each
+        finding is resolved. Don't reverse a position you took above unless the source shows it was wrong,
+        and if so say which finding you are withdrawing and why.
+        """;
+
     /// What Sol sees when it re-reviews a round in which the fixer changed nothing: its own previous
-    /// findings (each step is a new session) and the fixer's reply.
+    /// findings and the fixer's reply.
     public static string ReReviewNote(string findings, string reply) => $"""
         ## Your previous findings
 

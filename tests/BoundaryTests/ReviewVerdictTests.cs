@@ -50,6 +50,17 @@ public sealed class ReviewVerdictTests
         Assert.Equal(expected, ReviewVerdict.WithoutProposal(reply));
 
     [Fact]
+    public void A_re_review_after_an_applied_fix_shows_the_previous_findings()
+    {
+        var findings = "- Receipt.cs:18: parse the flag as a string, not bool?";
+
+        var note = ReviewVerdict.ReReviewAfterFix(findings);
+
+        Assert.Contains(findings, note);
+        Assert.Contains("Don't reverse a position", note);
+    }
+
+    [Fact]
     public void A_re_review_after_a_decline_keeps_every_previous_finding()
     {
         var findings = "- Pricing.cs:42: handle a null tier\n- add a regression test for unknown tiers";
