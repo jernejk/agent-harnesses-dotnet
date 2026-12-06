@@ -175,8 +175,7 @@ static class Frontier
             }
             File.WriteAllText(Path.Combine(output, $"{name}.md"), answer);
             var cost = frontier || Model.Provider == "foundry"
-                ? Prices.CostCached(model, meter.InputTokens, details.CachedInputTokens, meter.OutputTokens) ?? 0m
-                : 0m;
+                ? Prices.Cost(model, meter.InputTokens, meter.OutputTokens) : 0m;
             var step = new PhaseResult(name, model, effort, Math.Round(meter.Elapsed.TotalSeconds, 3),
                 meter.ModelCalls, meter.ToolCalls, meter.InputTokens, meter.OutputTokens,
                 details.ReasoningTokens, details.CachedInputTokens, cost, state, answer);
@@ -207,6 +206,8 @@ static class Frontier
         object Totals(string prefix)
         {
             var rows = steps.Where(step => step.Phase.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+            var cachedCost = rows.Sum(row => row.CostUsd == 0m ? 0m :
+                Prices.CostCached(row.Model, row.InputTokens, row.CachedInputTokens, row.OutputTokens) ?? row.CostUsd);
             return new
             {
                 model = rows.FirstOrDefault()?.Model,
@@ -214,6 +215,7 @@ static class Frontier
                 inputTokens = rows.Sum(r => r.InputTokens), cachedInputTokens = rows.Sum(r => r.CachedInputTokens),
                 outputTokens = rows.Sum(r => r.OutputTokens), reasoningTokens = rows.Sum(r => r.ReasoningTokens),
                 seconds = Math.Round(rows.Sum(r => r.Seconds), 3), costUsd = rows.Sum(r => r.CostUsd),
+                cacheAdjustedCostUsd = cachedCost,
             };
         }
     }

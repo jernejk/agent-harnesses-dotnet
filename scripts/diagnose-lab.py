@@ -52,7 +52,10 @@ def seed(target, task):
         extra = SEED / "05b"
         for line in (extra / "history.txt").read_text().splitlines():
             commit_step(target, extra, line, update_health=True)
-    return git(target, "rev-parse", "HEAD").stdout.strip()
+    head = git(target, "rev-parse", "HEAD").stdout.strip()
+    if git(target, "rev-parse", CASES[task][0]).stdout.strip() != head:
+        raise ValueError("Seed did not end at its expected broken release tag")
+    return head
 
 
 def commit_step(target, seed_root, line, *, update_health=False):
@@ -372,7 +375,8 @@ def frontier(args):
         if metadata.get("base", base) != base:
             raise ValueError("The source run baseline does not match the requested task")
         write_json(args.out / "source.json", {"task": args.task, "base": base, "run": str(source),
-                                             "backend": original, "mode": args.mode})
+                                             "backend": original, "mode": args.mode,
+                                             "harness_commit": git(ROOT, "rev-parse", "HEAD").stdout.strip()})
         with service(target, args.out, args.port) as url:
             if error := apply(target, patch):
                 raise ValueError(f"Source patch did not apply: {error}")

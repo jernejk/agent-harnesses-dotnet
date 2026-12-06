@@ -64,7 +64,9 @@ model and effort. To recreate a broken target without starting a service, use
 In `fix` mode, Sol can write a proposal. In `review-apply` mode, Sol gives findings to the
 original model, then reviews the resulting patch. An approval ends the loop. Compare each
 `final.patch` and `grade.json`, then use `frontier-metrics.json` to compare calls, token details,
-seconds and estimated API cost by role. Each arm starts with the same saved patch. The grader
+seconds and estimated API cost by role. The primary cost uses the same uncached rates as the
+phase metrics. The role summary also estimates cost with the cached-input rate. Each arm starts
+with the same saved patch. The grader
 also accepts archived runs that printed their applied diff and explicit unified-diff files.
 
 ## Workshop exercises
