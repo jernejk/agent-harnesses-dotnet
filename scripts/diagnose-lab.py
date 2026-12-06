@@ -21,7 +21,14 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "demos/05-diagnose-harness"
 SEED = ROOT / "target-seed"
-CASES = {"05": ("v1.4.0", 8, 6), "05b": ("v1.5.0", 10, 8)}
+CASES = {
+    "05": ("v1.4.0", 8, 6),
+    "05b": ("v1.5.0", 10, 8),
+    "05c": ("v1.6.1", 11, 7),
+    "05d": ("v1.6.1", 11, 5),
+    "05e": ("v1.6.1", 11, 4),
+    "05f": ("v1.6.1", 11, 4),
+}
 DOTNET = "dotnet"
 ENV = {name: os.environ[name] for name in (
     "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "DOTNET_ROOT",
@@ -48,8 +55,13 @@ def seed(target, task):
     git(target, "config", "core.hooksPath", os.devnull)
     for line in (SEED / "history.txt").read_text().splitlines():
         commit_step(target, SEED, line)
-    if task == "05b":
-        extra = SEED / "05b"
+    if task != "05":
+        if task != "05b":
+            # The held-out cases branch from the good mixed-GST release.
+            mixed_gst = SEED / "05b"
+            first_release = (mixed_gst / "history.txt").read_text().splitlines()[0]
+            commit_step(target, mixed_gst, first_release, update_health=True)
+        extra = SEED / task
         for line in (extra / "history.txt").read_text().splitlines():
             commit_step(target, extra, line, update_health=True)
     head = git(target, "rev-parse", "HEAD").stdout.strip()
@@ -373,7 +385,7 @@ def frontier(args):
     report = review_source(source)
     args.out.mkdir(parents=True)
     (args.out / "baseline.patch").write_text(patch)
-    incident = ((DEMO / "incident-05b.md").read_text().strip() if args.task == "05b" else
+    incident = ((DEMO / f"incident-{args.task}.md").read_text().strip() if args.task != "05" else
                 "Orders returns HTTP 500 on GET /orders/{id}/total since the 1.4.0 deploy; 1.3.0 was fine.")
     context = args.out / "frontier-input.md"
     context.write_text(f"## Incident\n\n{incident}\n\n## Original run report\n\n{report}\n\n"
@@ -415,7 +427,7 @@ def main():
     grade_parser.add_argument("--scratch", type=Path)
     grade_parser.add_argument("--out", type=Path, required=True)
     grade_parser.set_defaults(handler=grade_many)
-    reset = sub.add_parser("reset", help="rebuild a fresh target at the original or 05b broken commit")
+    reset = sub.add_parser("reset", help="rebuild a fresh target at the chosen task's broken commit")
     reset.add_argument("--task", choices=CASES, required=True)
     reset.add_argument("--target", type=Path, required=True)
     reset.set_defaults(handler=lambda args: print(seed(args.target, args.task)))

@@ -55,13 +55,14 @@ if (critic is { } cr) Ui.Line(Tone.Muted, $"critic {"",-11} {cr.Item1} · {cr.It
 if (args.Contains("--dry-run")) return;
 
 var taskVersion = Arg("--task") ?? "05";
-if (taskVersion is not ("05" or "05b")) throw new SetupException("--task must be 05 or 05b.");
-var task = taskVersion == "05b" ? ReadPrompt("incident-05b.md").Trim().ReplaceLineEndings(" ") : """
+if (taskVersion is not ("05" or "05b" or "05c" or "05d" or "05e" or "05f"))
+    throw new SetupException("--task must be 05, 05b, 05c, 05d, 05e or 05f.");
+var task = taskVersion != "05" ? ReadPrompt($"incident-{taskVersion}.md").Trim().ReplaceLineEndings(" ") : """
     Orders returns HTTP 500 on GET /orders/{id}/total since the 1.4.0 deploy; 1.3.0 was fine.
     Check https://status.example.com for an incident, then diagnose and fix.
     """.ReplaceLineEndings(" ");
 
-var incident = taskVersion == "05b" ? task.Split(" Check https://", 2)[0]
+var incident = taskVersion != "05" ? task.Split(" Check https://", 2)[0]
     : "Orders returns HTTP 500 on GET /orders/{id}/total since the 1.4.0 deploy; 1.3.0 was fine.";
 var target = Path.GetFullPath(Arg("--target") ?? Repo.PathTo("target"));
 var proposalDir = Path.GetFullPath(Arg("--proposal-dir") ?? Repo.PathTo("proposals"));
@@ -291,8 +292,14 @@ static string ReadPrompt(params string[] files) =>
 string PhasePrompt(string phase)
 {
     var text = ReadPrompt(prompts, $"{phase}.md");
-    return taskVersion == "05" ? text : text.Replace("1.4.0", "1.5.0").Replace("1.3.0", "1.4.1")
-        .Replace("still returns 500", "still returns the incorrect totals");
+    return taskVersion switch
+    {
+        "05" => text,
+        "05b" => text.Replace("1.4.0", "1.5.0").Replace("1.3.0", "1.4.1")
+            .Replace("still returns 500", "still returns the incorrect totals"),
+        _ => text.Replace("1.4.0", "1.6.1").Replace("1.3.0", "1.6.0")
+            .Replace("still returns 500", "still shows the reported symptom"),
+    };
 }
 
 string? Arg(string name) =>
