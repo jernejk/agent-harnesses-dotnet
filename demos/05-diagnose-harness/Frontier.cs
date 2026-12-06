@@ -101,7 +101,9 @@ static class Frontier
         async Task<string> FixAlone()
         {
             var step = await RunStep("fix-0", Sol, solEffort, frontier: true, mayWrite: true, "");
-            return await Apply(step);
+            var applied = await Apply(step);
+            // Nobody answers Sol here, so a reply without a proposal keeps its old label.
+            return applied == "declined" ? "expected_one_proposal" : applied;
         }
 
         async Task<string> ReviewAndApply()
@@ -111,15 +113,24 @@ static class Frontier
             for (var round = 1; decision == "findings" && round <= maxRounds; round++)
             {
                 var fix = await RunStep($"fix-{round}", originalModel!, originalEffort,
-                    frontier: false, mayWrite: true, review.Text);
+                    frontier: false, mayWrite: true, $"## Sol's findings to verify and address\n\n{review.Text}");
                 var applied = await Apply(fix);
-                if (applied is not ("fixed" or "approved"))
+                if (applied is not ("fixed" or "approved" or "declined"))
                 {
                     rounds.Add(new(round, false, applied, null));
                     return applied;
                 }
-                // Re-review even if the fixer claims the current patch already meets the findings.
-                review = await RunStep($"review-{round}", Sol, solEffort, frontier: true, mayWrite: false, "");
+                // Re-review even if the fixer claims the current patch already meets the findings. When it
+                // changed nothing, Sol sees its reply and decides whether the findings still hold.
+                var reply = applied == "fixed" ? "" : $"""
+                    ## The fixer's reply to your findings (it changed nothing this round)
+
+                    {fix.Text}
+
+                    The fixer may be mistaken. Check its claims against the source and keep a finding only if
+                    it still holds.
+                    """;
+                review = await RunStep($"review-{round}", Sol, solEffort, frontier: true, mayWrite: false, reply);
                 decision = Decide(review);
                 rounds.Add(new(round, applied == "fixed", applied, decision));
             }
@@ -127,7 +138,7 @@ static class Frontier
         }
 
         async Task<PhaseResult> RunStep(string name, string model, string effort, bool frontier,
-            bool mayWrite, string findings)
+            bool mayWrite, string extra)
         {
             Ui.Line(Tone.Muted, $"═══ {name} · {model}:{effort} ═══");
             var patch = await Git("diff", "--no-ext-diff", "--no-textconv", "HEAD", "--");
@@ -139,7 +150,7 @@ static class Frontier
 
                 {patch.StandardOutput}
                 """;
-            if (findings.Length > 0) input += $"\n\n## Sol's findings to verify and address\n\n{findings}";
+            if (extra.Length > 0) input += $"\n\n{extra}";
             using var transport = CallAudit.Open(output, name);
             var client = frontier ? Model.CreateFrontierClient(model, transport)
                 : Model.CreateChatClient(model, transport, ledger: false);
@@ -206,7 +217,7 @@ static class Frontier
             if (!step.Ok) return step.Status;
             var folder = Path.Combine(proposalDir, step.Phase);
             var paths = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.patch") : [];
-            if (paths.Length == 0 && step.Text.Split('\n', 2)[0].Trim() == "APPROVE") return "approved";
+            if (paths.Length == 0) return ReviewVerdict.WithoutProposal(step.Text);
             if (paths.Length != 1 || new FileInfo(paths[0]).Length == 0) return "expected_one_proposal";
             var apply = await Git("apply", "--whitespace=nowarn", paths[0]);
             if (apply.ExitCode != 0)
@@ -238,17 +249,7 @@ static class Frontier
         }
     }
 
-    static string Decide(PhaseResult review)
-    {
-        if (!review.Ok) return review.Status;
-        var lines = review.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        // Same rule as fix mode: APPROVE on the first line approves, even with an explanation after it.
-        if (lines.Length > 0 && lines[0] == "APPROVE") return "approve";
-        // A line that doesn't start with "- " continues the previous bullet (wrapped findings).
-        var bullets = lines.SkipWhile(l => !l.StartsWith("- ")).Count(l => l.StartsWith("- ") && l.Length > 2);
-        return lines.Length > 0 && lines[0].StartsWith("- ") && bullets is >= 1 and <= 5
-            ? "findings" : "invalid_review";
-    }
+    static string Decide(PhaseResult review) => review.Ok ? ReviewVerdict.Decide(review.Text) : review.Status;
 
     sealed record Round(int Number, bool Applied, string FixStatus, string? ReReview);
 }

@@ -9,6 +9,7 @@
 #:include SandboxRunner.cs
 #:include CallAudit.cs
 #:include Frontier.cs
+#:include ReviewVerdict.cs
 
 // Demo 05 split into four phases, each with its own model and reasoning effort: the
 // phase-routing experiment. Not part of the talk's route; the stage demo is diagnose.cs.
