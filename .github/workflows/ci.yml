@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build file-based demos
+        run: |
+          set -euo pipefail
+          for app in \
+            demos/01-chatbot/chatbot.cs \
+            demos/02-tools-and-approval/tools.cs \
+            demos/03-sessions-and-context/sessions.cs \
+            demos/04-research-harness/research.cs \
+            demos/05-diagnose-harness/diagnose.cs \
+            demos/05-diagnose-harness/phased.cs \
+            demos/06-cli-first/cli-first.cs; do
+            echo "::group::dotnet build $app"
+            dotnet build "$app" --nologo
+            echo "::endgroup::"
+          done
+
+      - name: Run boundary tests
+        run: dotnet test tests/BoundaryTests --nologo
+
+      - name: Verify scripts
+        run: |
+          set -euo pipefail
+          python3 scripts/bench_summary.py --check
+          python3 -B -c "import pathlib, sys; [compile(pathlib.Path(p).read_text(encoding='utf-8'), p, 'exec') for p in sys.argv[1:]]" \
+            scripts/*.py scripts/timeline/*.py
+          bash -n scripts/*.sh demos/06-cli-first/*.sh
