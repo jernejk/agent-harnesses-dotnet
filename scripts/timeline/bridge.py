@@ -33,7 +33,7 @@ HEARTBEAT = 15    # seconds between rewrites when nothing changed, so the page k
 # US$ per million input and output tokens, list prices (phased.cs has the same table).
 PRICES = {
     "gpt-5.4-mini": (0.75, 4.50), "gpt-5.4": (2.50, 15.00), "gpt-5.4-nano": (0.20, 1.25),
-    "gpt-6-luna": (0.10, 0.50), "gpt-6.1-terra": (1.00, 5.00),
+    "gpt-6-luna": (0.10, 0.50), "gpt-6.2-sol": (2.00, 10.00), "gpt-6.1-terra": (1.00, 5.00),
     "gpt-5.6-luna": (0.20, 1.20), "gpt-5.6-terra": (2.00, 12.00),
 }
 

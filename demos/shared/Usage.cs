@@ -30,6 +30,8 @@ public sealed class UsageMeter(
         ["gpt-6-luna"] = (0.1m, 0.5m),
         ["gpt-6.2-sol"] = (2m, 10m),
         ["gpt-6.1-terra"] = (1m, 5m),
+        ["gpt-5.6-luna"] = (0.20m, 1.20m),
+        ["gpt-5.6-terra"] = (2.00m, 12.00m),
     };
 
     readonly Stopwatch _wall = Stopwatch.StartNew();
