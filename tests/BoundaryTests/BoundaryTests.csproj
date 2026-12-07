@@ -6,8 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <Features>$(Features);FileBasedProgram</Features>
-    <NoWarn>$(NoWarn);MAAI001;OPENAI001;MEAI001</NoWarn>
-    <WarningsAsErrors>$(WarningsAsErrors);CS8509</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>

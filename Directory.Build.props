@@ -1,0 +1,10 @@
+<Project>
+  <!-- target-seed is the talk's Orders history, including the bug the demos diagnose.
+       Its own Directory.Build.props (copied into target/ by reset-target.sh) owns that build. -->
+  <PropertyGroup Condition="!$(MSBuildProjectDirectory.Contains('target-seed'))">
+    <NoWarn>$(NoWarn);MAAI001;OPENAI001;MEAI001</NoWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);CS8509</WarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+  </PropertyGroup>
+</Project>

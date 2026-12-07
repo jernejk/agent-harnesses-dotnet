@@ -103,7 +103,7 @@ public sealed partial class SourceLibrary(string question, string reportPath,
             if (fetched is not Found(var html)) return fetched;
             var (title, text) = Extract(html);
             Directory.CreateDirectory(cacheFolder);
-            await File.WriteAllTextAsync(cacheFile, $"{title}\n{text}");
+            await File.WriteAllTextAsync(cacheFile, $"{title}\n{text}", cancellationToken);
         }
         var lines = await File.ReadAllLinesAsync(cacheFile, cancellationToken);
         var (page, body) = (lines[0], string.Join('\n', lines[1..]));
