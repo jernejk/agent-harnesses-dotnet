@@ -70,8 +70,8 @@ public sealed class Proposals(string target, string folder, CommandPolicy policy
         string diff;
         try
         {
-            await WriteFileAsync(staged, original);
-            await WriteFileAsync(patched, original.Replace(find, replace));
+            await WriteFileAsync(staged, original, cancellationToken);
+            await WriteFileAsync(patched, original.Replace(find, replace), cancellationToken);
             diff = (await GitAsync(work, ["diff", "--no-index", "--no-ext-diff",
                 "--no-textconv", "--src-prefix=", "--dst-prefix=", before, after],
                 cancellationToken)).StandardOutput;
@@ -81,9 +81,9 @@ public sealed class Proposals(string target, string folder, CommandPolicy policy
             Directory.Delete(Path.Combine(folder, ".work"), recursive: true);
         }
 
-        await File.WriteAllTextAsync(Path.Combine(folder, $"{name}.patch"), diff);
+        await File.WriteAllTextAsync(Path.Combine(folder, $"{name}.patch"), diff, cancellationToken);
         await File.WriteAllTextAsync(Path.Combine(folder, $"{name}.md"),
-            $"# {name}\n\n{rationale}\n\n```diff\n{diff}```\n");
+            $"# {name}\n\n{rationale}\n\n```diff\n{diff}```\n", cancellationToken);
         Show(diff);
         return new Found($"Wrote proposals/{name}.patch:\n{diff}\n"
             + $"Apply it with apply_proposal(\"{name}\").");
@@ -109,10 +109,10 @@ public sealed class Proposals(string target, string folder, CommandPolicy policy
         Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9-]+", "-").Trim('-')
             is { Length: > 0 } slug ? slug : "proposal";
 
-    static async Task WriteFileAsync(string path, string text)
+    static async Task WriteFileAsync(string path, string text, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await File.WriteAllTextAsync(path, text);
+        await File.WriteAllTextAsync(path, text, cancellationToken);
     }
 
     static Task<ProcessResult> GitAsync(string directory, string[] args,

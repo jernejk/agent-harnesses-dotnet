@@ -1,0 +1,17 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{csproj,props,slnx,xml,yml,yaml,json,sh}]
+indent_size = 2
+
+[{demos,tests}/**/*.cs]
+# Enforce Boundary Lesson #5 (docs/boundary-lessons.md): async methods taking a
+# CancellationToken must forward it so the run's hard deadline cancels in-flight I/O.
+dotnet_diagnostic.CA2016.severity = error
